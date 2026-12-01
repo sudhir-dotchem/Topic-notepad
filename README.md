@@ -25,7 +25,8 @@ A simple notepad with an expandable topic tree. Add topics and subtopics on the 
 
 Your notes are not stored on any server and not inside the app. They live in a **project file** (`.json`) that you keep on your device.
 
-- **Save** downloads the project file to your Downloads folder. Shortcut: Ctrl+S.
+- **Save** writes the project file. In browsers that support it (Chrome or Edge on a computer), the first Save asks where to save, and you can pick an existing file to replace it. Later saves update that same file. Shortcut: Ctrl+S. In browsers that do not support this, such as Chrome on Android, Save downloads the file to your Downloads folder.
+- **Save as** (where supported) always asks for a file.
 - **Open** loads a project file you saved earlier.
 - **New project** starts an empty project.
 - **Export .md** downloads all notes as one Markdown file for reading elsewhere.
