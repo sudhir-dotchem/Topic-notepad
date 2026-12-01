@@ -1,0 +1,623 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#3454d1">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root { padding: env(safe-area-inset-top, 0px) 0 env(safe-area-inset-bottom, 0px); }
+body { margin: 0; }
+[hidden] { display: none !important; }
+</style>
+<title>Topic Notepad</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
+<style>
+/* Layout: left pane = project file controls + topic tree; right pane = action toolbar on top,
+   then the selected note. All notes live in a separate project file (.json) the person saves and opens.
+   On phones the left pane becomes a slide-in drawer. */
+:root {
+  --font-body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-head: "Space Grotesk", "Inter", system-ui, sans-serif;
+  --bg: #f8f9fb;
+  --panel: #eef0f5;
+  --fg: #1b2130;
+  --muted: #647086;
+  --line: #dce0e8;
+  --hover: #e3e7ef;
+  --accent: #3454d1;
+  --accent-soft: #dfe6fb;
+  --on-accent: #ffffff;
+  --danger: #b42318;
+  --field: #ffffff;
+  --good: #2e9e6b;
+  --warn: #d4880f;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #12151b; --panel: #191d25; --fg: #e6e9ef; --muted: #98a2b3; --line: #2a303b;
+    --hover: #232934; --accent: #8fa6ff; --accent-soft: #243058; --on-accent: #0e1220;
+    --danger: #f97066; --field: #181c24; --good: #4cc38a; --warn: #f0a63a; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #12151b; --panel: #191d25; --fg: #e6e9ef; --muted: #98a2b3; --line: #2a303b;
+  --hover: #232934; --accent: #8fa6ff; --accent-soft: #243058; --on-accent: #0e1220;
+  --danger: #f97066; --field: #181c24; --good: #4cc38a; --warn: #f0a63a; color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.5 var(--font-body); }
+button, input, textarea { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.app { display: grid; grid-template-columns: 300px minmax(0, 1fr); height: 100%; }
+
+/* ---- sidebar ---- */
+.side { background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.side-head { padding: 18px 16px 10px; display: flex; flex-direction: column; gap: 10px; }
+h1 { margin: 0; font: 600 19px/1.2 var(--font-head); letter-spacing: -0.01em; }
+.brand { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.label { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.files { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
+.hint { margin: 0; font-size: 12px; color: var(--muted); }
+
+.btn { border: 1px solid var(--line); background: var(--field); border-radius: 6px; padding: 6px 11px; cursor: pointer; line-height: 1.3; white-space: nowrap; }
+.btn:hover:not(:disabled) { background: var(--hover); }
+.btn:disabled { opacity: 0.4; cursor: default; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 500; }
+.btn.primary:hover:not(:disabled) { background: var(--accent); filter: brightness(1.08); }
+.btn.danger { color: var(--danger); }
+.btn.armed { background: var(--danger); border-color: var(--danger); color: var(--bg); }
+.btn.quiet { border-color: transparent; background: transparent; color: var(--muted); padding: 4px 6px; }
+.files .btn { padding-left: 6px; padding-right: 6px; overflow: hidden; text-overflow: ellipsis; }
+.files .btn.armed { white-space: normal; font-size: 12px; padding: 4px 6px; }
+
+.field { width: 100%; border: 1px solid var(--line); background: var(--field); border-radius: 6px; padding: 7px 10px; }
+.field::placeholder { color: var(--muted); }
+.tree-tools { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 4px 10px 0 16px; color: var(--muted); font-size: 12px; }
+.tree-tools .grp { display: flex; gap: 2px; }
+
+.tree { flex: 1; min-height: 0; overflow-y: auto; padding: 6px 10px 16px; }
+.row { display: flex; align-items: center; gap: 2px; min-height: 32px; padding-right: 4px; border-radius: 6px; cursor: pointer; }
+.row:hover { background: var(--hover); }
+.row[aria-selected="true"] { background: var(--accent-soft); font-weight: 500; }
+.chev { flex: none; width: 22px; height: 22px; display: grid; place-items: center; color: var(--muted); border-radius: 4px; }
+.chev.has:hover { background: var(--line); }
+.chev svg { transition: transform 0.12s ease; }
+.row[aria-expanded="true"] .chev svg { transform: rotate(90deg); }
+.row .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row .t.blank { color: var(--muted); font-style: italic; }
+.row .add { flex: none; width: 24px; height: 24px; border: 0; border-radius: 5px; background: transparent; color: var(--muted); cursor: pointer; font-size: 17px; line-height: 1; opacity: 0; }
+.row:hover .add, .row[aria-selected="true"] .add, .row:focus-within .add { opacity: 1; }
+.row .add:hover { background: var(--line); color: var(--fg); }
+.tree-empty { padding: 14px 10px; color: var(--muted); }
+
+/* ---- main ---- */
+.main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px clamp(16px, 4vw, 40px); border-bottom: 1px solid var(--line); background: var(--panel); }
+.bar .sep { width: 1px; align-self: stretch; background: var(--line); margin: 2px 4px; }
+.bar .grow { flex: 1; }
+.status { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+.status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--muted); flex: none; }
+.status[data-state="ok"]::before { background: var(--good); }
+.status[data-state="warn"]::before { background: var(--warn); }
+.only-mobile { display: none; }
+
+.editor { flex: 1; min-height: 0; display: flex; flex-direction: column; width: 100%; max-width: 860px; margin: 0 auto; padding: 18px clamp(16px, 4vw, 40px) 0; }
+.editor[hidden], .empty[hidden] { display: none; }
+.crumb { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-height: 18px; }
+#title { width: 100%; border: 0; border-bottom: 1px solid transparent; background: transparent; padding: 4px 0 8px; font: 600 clamp(22px, 4vw, 30px)/1.2 var(--font-head); letter-spacing: -0.015em; }
+#title:focus { outline: none; border-bottom-color: var(--accent); }
+#title::placeholder { color: var(--muted); }
+#body { flex: 1; min-height: 160px; width: 100%; resize: none; border: 0; background: transparent; padding: 10px 0 24px; font-size: 15px; line-height: 1.7; }
+#body:focus { outline: none; }
+#body::placeholder { color: var(--muted); }
+.foot { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 8px 0 12px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+
+.empty { flex: 1; display: grid; place-content: center; justify-items: center; gap: 12px; padding: 24px 16px; text-align: center; color: var(--muted); }
+.empty h2 { margin: 0; font: 600 20px var(--font-head); color: var(--fg); }
+.empty p { margin: 0; max-width: 36ch; }
+
+.scrim { display: none; }
+
+@media (max-width: 760px) {
+  .app { grid-template-columns: minmax(0, 1fr); }
+  .side { position: fixed; z-index: 20; top: 0; bottom: 0; left: 0; width: min(330px, 88vw); transform: translateX(-102%); transition: transform 0.18s ease; padding-top: env(safe-area-inset-top, 0px); padding-left: env(safe-area-inset-left, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
+  .app.nav-open .side { transform: none; }
+  .app.nav-open .scrim { display: block; position: fixed; inset: 0; z-index: 10; background: rgba(10, 14, 24, 0.45); }
+  .only-mobile { display: inline-block; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .side, .chev svg { transition: none; }
+}
+</style>
+
+
+</head>
+<body>
+<div class="app" id="app">
+  <aside class="side" id="side" aria-label="Project and topics">
+    <div class="side-head">
+      <div class="brand">
+        <h1>Topic Notepad</h1>
+        <button class="btn quiet" id="exportBtn" type="button" hidden title="Download all notes as one Markdown file">Export .md</button>
+      </div>
+      <div class="label">Project</div>
+      <input class="field" id="projName" type="text" aria-label="Project name" placeholder="Untitled project" maxlength="80" autocomplete="off">
+      <div class="files">
+        <button class="btn" id="newProj" type="button" title="Start a new, empty project">New project</button>
+        <button class="btn" id="openBtn" type="button" title="Open a project file from your device">Open</button>
+        <button class="btn primary" id="saveBtn" type="button" title="Save the project to a file (Ctrl+S)">Save</button>
+      </div>
+      <p class="hint">Your notes are kept in the project file. Save downloads it, Open loads it back.</p>
+      <input type="file" id="fileIn" accept=".json,application/json" hidden>
+      <button class="btn" id="newTopic" type="button">New topic</button>
+      <input class="field" id="search" type="search" placeholder="Search topics and notes" aria-label="Search topics and notes" autocomplete="off">
+    </div>
+    <div class="tree-tools">
+      <span id="countLabel"></span>
+      <span class="grp">
+        <button class="btn quiet" id="expandAll" type="button">Expand all</button>
+        <button class="btn quiet" id="collapseAll" type="button">Collapse all</button>
+      </span>
+    </div>
+    <div class="tree" id="tree" role="tree" aria-label="Topic tree"></div>
+  </aside>
+  <div class="scrim" id="scrim"></div>
+
+  <main class="main">
+    <div class="bar" id="toolbar" role="toolbar" aria-label="Topic actions">
+      <button class="btn only-mobile" id="navBtn" type="button">Topics</button>
+      <button class="btn" type="button" data-act="sub">Add subtopic</button>
+      <span class="sep" aria-hidden="true"></span>
+      <button class="btn" type="button" data-act="up" aria-label="Move up">Up</button>
+      <button class="btn" type="button" data-act="down" aria-label="Move down">Down</button>
+      <button class="btn" type="button" data-act="outdent" title="Move out one level">Outdent</button>
+      <button class="btn" type="button" data-act="indent" title="Make a subtopic of the topic above">Indent</button>
+      <span class="sep" aria-hidden="true"></span>
+      <button class="btn danger" type="button" data-act="delete">Delete</button>
+      <span class="grow"></span>
+      <div class="status" id="status" role="status" aria-live="polite" data-state="ok">No changes</div>
+    </div>
+
+    <section class="editor" id="editor" hidden>
+      <div class="crumb" id="crumb"></div>
+      <input id="title" type="text" placeholder="Untitled" aria-label="Topic title" autocomplete="off" maxlength="200">
+      <textarea id="body" placeholder="Write your note here…" aria-label="Note" spellcheck="true"></textarea>
+      <div class="foot"><span id="count"></span><span id="when"></span></div>
+    </section>
+
+    <section class="empty" id="empty" hidden>
+      <h2>No topics yet</h2>
+      <p>Create a topic to start writing, or open a project file you saved earlier.</p>
+      <button class="btn primary" id="firstTopic" type="button">Create first topic</button>
+    </section>
+  </main>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  var $ = function (s) { return document.querySelector(s); };
+  var CHEV = '<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+  var nodes = new Map();   // id -> {id,title,body,parent,order,updated}
+  var open = new Set();    // expanded topic ids (view state only, not saved in the file)
+  var sel = null, query = '', projName = 'Untitled project';
+  var dirty = false, lastSaved = 0, downloads = null, msg = '', msgTimer = 0, delTimer = 0;
+
+  function str(x) { return typeof x === 'string' ? x : ''; }
+  function clean(v) {
+    return { id: String(v.id), title: str(v.title), body: str(v.body), parent: str(v.parent), order: Number(v.order) || 0, updated: Number(v.updated) || 0 };
+  }
+
+  /* ---------- tree helpers ---------- */
+  function cmp(a, b) { return (a.order - b.order) || (a.id < b.id ? -1 : 1); }
+  function index() {
+    var m = new Map();
+    nodes.forEach(function (n) {
+      var k = nodes.has(n.parent) ? n.parent : '';
+      if (!m.has(k)) m.set(k, []);
+      m.get(k).push(n);
+    });
+    m.forEach(function (a) { a.sort(cmp); });
+    return m;
+  }
+  function children(pid) { return index().get(pid) || []; }
+  function parentId(n) { return nodes.has(n.parent) ? n.parent : ''; }
+  function maxOrder(pid) { var c = children(pid); return c.length ? c[c.length - 1].order : -1; }
+  function descendants(id) {
+    var idx = index(), out = [], stack = [id];
+    while (stack.length) { var cur = stack.pop(); out.push(cur); (idx.get(cur) || []).forEach(function (k) { stack.push(k.id); }); }
+    return out;
+  }
+  function pathOf(id) {
+    var out = [], n = nodes.get(id), guard = 0;
+    while (n && guard++ < 100) { out.unshift(n); n = nodes.get(parentId(n)); }
+    return out;
+  }
+  function newId() { return 'n' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+
+  /* ---------- status ---------- */
+  function markDirty(n) { if (n) n.updated = Date.now(); dirty = true; refreshStatus(); }
+  function refreshStatus() {
+    var el = $('#status'), t, st = 'ok';
+    if (msg) { t = msg; st = 'warn'; }
+    else if (!downloads) { t = 'Saving to a file is not available here'; st = 'warn'; }
+    else if (dirty) { t = 'Unsaved changes'; st = 'warn'; }
+    else if (lastSaved) { t = 'Saved to file at ' + new Date(lastSaved).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); }
+    else { t = 'No changes'; }
+    el.textContent = t; el.dataset.state = st;
+    $('#saveBtn').disabled = !downloads;
+  }
+  function flash(text) {
+    msg = text; refreshStatus();
+    clearTimeout(msgTimer);
+    msgTimer = setTimeout(function () { msg = ''; refreshStatus(); }, 4000);
+  }
+
+  /* ---------- operations ---------- */
+  function addNode(parent) {
+    var pid = parent && nodes.has(parent) ? parent : '';
+    var n = { id: newId(), title: '', body: '', parent: pid, order: maxOrder(pid) + 1, updated: Date.now() };
+    nodes.set(n.id, n);
+    if (pid) open.add(pid);
+    query = ''; $('#search').value = '';
+    markDirty();
+    select(n.id);
+    var t = $('#title'); t.focus(); t.select();
+  }
+  function renumber(list) {
+    list.forEach(function (s, i) { if (s.order !== i) { s.order = i; markDirty(s); } });
+  }
+  function move(id, dir) {
+    var n = nodes.get(id); if (!n) return;
+    var sibs = children(parentId(n)), i = sibs.findIndex(function (s) { return s.id === id; }), j = i + dir;
+    if (j < 0 || j >= sibs.length) return;
+    var tmp = sibs[i]; sibs[i] = sibs[j]; sibs[j] = tmp;
+    renumber(sibs);
+  }
+  function indent(id) {
+    var n = nodes.get(id); if (!n) return;
+    var sibs = children(parentId(n)), i = sibs.findIndex(function (s) { return s.id === id; });
+    if (i < 1) return;
+    var np = sibs[i - 1];
+    n.parent = np.id; n.order = maxOrder(np.id) + 1; open.add(np.id);
+    markDirty(n);
+  }
+  function outdent(id) {
+    var n = nodes.get(id); if (!n || !parentId(n)) return;
+    var p = nodes.get(parentId(n)), gp = parentId(p);
+    n.parent = gp;
+    var sibs = children(gp).filter(function (s) { return s.id !== id; });
+    var at = sibs.findIndex(function (s) { return s.id === p.id; });
+    sibs.splice(at + 1, 0, n);
+    n.order = -1;
+    renumber(sibs);
+    markDirty(n);
+  }
+  function removeNode(id) {
+    var n = nodes.get(id); if (!n) return;
+    var pid = parentId(n), sibs = children(pid), i = sibs.findIndex(function (s) { return s.id === id; });
+    var next = sibs[i + 1] || sibs[i - 1] || nodes.get(pid) || null;
+    descendants(id).forEach(function (d) { nodes.delete(d); open.delete(d); });
+    markDirty();
+    var first = children('')[0];
+    select(next && nodes.has(next.id) ? next.id : (first ? first.id : null));
+  }
+
+  /* ---------- rendering ---------- */
+  function visible() {
+    if (!query) return null;
+    var q = query.toLowerCase(), set = new Set();
+    nodes.forEach(function (n) {
+      if (n.title.toLowerCase().indexOf(q) > -1 || n.body.toLowerCase().indexOf(q) > -1) {
+        var c = n, g = 0;
+        while (c && g++ < 100) { set.add(c.id); c = nodes.get(parentId(c)); }
+      }
+    });
+    return set;
+  }
+  function rowEl(n, depth, hasKids, expanded) {
+    var r = document.createElement('div');
+    r.className = 'row'; r.setAttribute('role', 'treeitem'); r.dataset.id = n.id;
+    r.setAttribute('aria-level', String(depth + 1));
+    r.setAttribute('aria-selected', String(n.id === sel));
+    if (hasKids) r.setAttribute('aria-expanded', String(expanded));
+    r.tabIndex = n.id === sel ? 0 : -1;
+    r.style.paddingLeft = (4 + depth * 16) + 'px';
+    var c = document.createElement('span'); c.className = 'chev' + (hasKids ? ' has' : '');
+    if (hasKids) c.innerHTML = CHEV;
+    var t = document.createElement('span'); t.className = 't' + (n.title ? '' : ' blank');
+    t.textContent = n.title || 'Untitled';
+    var a = document.createElement('button'); a.className = 'add'; a.type = 'button'; a.tabIndex = -1;
+    a.textContent = '+'; a.title = 'Add subtopic'; a.setAttribute('aria-label', 'Add subtopic to ' + (n.title || 'Untitled'));
+    r.appendChild(c); r.appendChild(t); r.appendChild(a);
+    return r;
+  }
+  function renderTree(focusId) {
+    var tree = $('#tree'), ae = document.activeElement;
+    var keep = focusId || (tree.contains(ae) && ae.dataset ? ae.dataset.id : null);
+    var idx = index(), vis = visible(), frag = document.createDocumentFragment(), shown = 0;
+    (function walk(pid, depth) {
+      (idx.get(pid) || []).forEach(function (n) {
+        if (vis && !vis.has(n.id)) return;
+        var all = idx.get(n.id) || [];
+        var kids = vis ? all.filter(function (k) { return vis.has(k.id); }) : all;
+        var expanded = kids.length > 0 && (vis ? true : open.has(n.id));
+        frag.appendChild(rowEl(n, depth, all.length > 0, expanded));
+        shown++;
+        if (expanded) walk(n.id, depth + 1);
+      });
+    })('', 0);
+    if (!shown) {
+      var e = document.createElement('div'); e.className = 'tree-empty';
+      e.textContent = query ? 'Nothing matches “' + query + '”.' : 'No topics yet.';
+      frag.appendChild(e);
+    }
+    tree.replaceChildren(frag);
+    if (!tree.querySelector('.row[tabindex="0"]')) { var f = tree.querySelector('.row'); if (f) f.tabIndex = 0; }
+    if (keep) { var el = tree.querySelector('[data-id="' + keep + '"]'); if (el) el.focus(); }
+    $('#countLabel').textContent = nodes.size + (nodes.size === 1 ? ' note' : ' notes');
+  }
+  function updateCrumb() {
+    var p = pathOf(sel).map(function (n) { return n.title || 'Untitled'; });
+    $('#crumb').textContent = p.join('  /  ');
+  }
+  function updateMeta(n) {
+    var words = n.body.trim() ? n.body.trim().split(/\s+/).length : 0;
+    $('#count').textContent = words + (words === 1 ? ' word' : ' words');
+    var w = '';
+    if (n.updated) { try { w = 'Edited ' + new Date(n.updated).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }); } catch (e) { w = ''; } }
+    $('#when').textContent = w;
+  }
+  function updateToolbar() {
+    var n = sel ? nodes.get(sel) : null;
+    var set = function (act, dis) { $('#toolbar [data-act="' + act + '"]').disabled = dis; };
+    if (!n) { ['sub', 'up', 'down', 'indent', 'outdent', 'delete'].forEach(function (a) { set(a, true); }); resetDelete(); return; }
+    var sibs = children(parentId(n)), i = sibs.findIndex(function (s) { return s.id === n.id; });
+    set('sub', false); set('delete', false);
+    set('up', i <= 0); set('down', i < 0 || i >= sibs.length - 1);
+    set('indent', i < 1); set('outdent', !parentId(n));
+    resetDelete();
+  }
+  function fillEditor() {
+    var n = sel ? nodes.get(sel) : null;
+    $('#editor').hidden = !n; $('#empty').hidden = !!n;
+    updateCrumb(); updateToolbar();
+    if (!n) return;
+    var t = $('#title'), b = $('#body');
+    if (t.value !== n.title) t.value = n.title;
+    if (b.value !== n.body) b.value = n.body;
+    updateMeta(n);
+  }
+  function select(id, focusTree) {
+    sel = id && nodes.has(id) ? id : null;
+    renderTree(focusTree && sel ? sel : undefined);
+    fillEditor();
+  }
+  function renderAll() {
+    $('#projName').value = projName;
+    renderTree(); fillEditor(); refreshStatus();
+  }
+  function resetDelete() {
+    clearTimeout(delTimer);
+    var b = $('#toolbar [data-act="delete"]'); b.textContent = 'Delete'; b.classList.remove('armed'); b.dataset.armed = '';
+  }
+
+  /* ---------- tree events ---------- */
+  var tree = $('#tree');
+  tree.addEventListener('click', function (e) {
+    var row = e.target.closest('.row'); if (!row) return;
+    var id = row.dataset.id;
+    if (e.target.closest('.add')) { addNode(id); closeNav(); return; }
+    if (e.target.closest('.chev.has')) { toggle(id); return; }
+    select(id); closeNav();
+  });
+  tree.addEventListener('dblclick', function (e) {
+    if (e.target.closest('.row') && !e.target.closest('.chev, .add')) { var t = $('#title'); t.focus(); t.select(); }
+  });
+  function toggle(id) {
+    if (open.has(id)) open.delete(id); else open.add(id);
+    renderTree();
+  }
+  tree.addEventListener('keydown', function (e) {
+    var row = e.target.closest('.row'); if (!row || e.target !== row) return;
+    var rows = Array.from(tree.querySelectorAll('.row')), i = rows.indexOf(row), id = row.dataset.id, n = nodes.get(id);
+    var go = function (r) { if (r) select(r.dataset.id, true); };
+    var handled = true;
+    switch (e.key) {
+      case 'ArrowDown': go(rows[i + 1]); break;
+      case 'ArrowUp': go(rows[i - 1]); break;
+      case 'Home': go(rows[0]); break;
+      case 'End': go(rows[rows.length - 1]); break;
+      case 'ArrowRight':
+        if (row.hasAttribute('aria-expanded')) {
+          if (row.getAttribute('aria-expanded') === 'false') toggle(id); else go(rows[i + 1]);
+        }
+        break;
+      case 'ArrowLeft':
+        if (row.getAttribute('aria-expanded') === 'true' && !query) toggle(id);
+        else if (n && parentId(n)) go(tree.querySelector('[data-id="' + parentId(n) + '"]'));
+        break;
+      case 'Enter': case 'F2': select(id); var t = $('#title'); t.focus(); t.select(); break;
+      default: handled = false;
+    }
+    if (handled) e.preventDefault();
+  });
+
+  /* ---------- editor + toolbar events ---------- */
+  $('#title').addEventListener('input', function (e) {
+    var n = nodes.get(sel); if (!n) return;
+    n.title = e.target.value; markDirty(n); renderTree(); updateCrumb(); updateMeta(n);
+  });
+  $('#title').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') { e.preventDefault(); $('#body').focus(); }
+  });
+  $('#body').addEventListener('input', function (e) {
+    var n = nodes.get(sel); if (!n) return;
+    n.body = e.target.value; markDirty(n); updateMeta(n);
+    if (query) renderTree();
+  });
+  $('#projName').addEventListener('input', function (e) {
+    projName = e.target.value; markDirty();
+  });
+  $('#toolbar').addEventListener('click', function (e) {
+    var b = e.target.closest('button[data-act]'); if (!b || b.disabled || !sel) return;
+    var a = b.dataset.act, id = sel;
+    if (a === 'delete') {
+      if (!b.dataset.armed) {
+        var k = descendants(id).length - 1;
+        b.dataset.armed = '1'; b.classList.add('armed');
+        b.textContent = k ? 'Delete with ' + k + ' subtopic' + (k > 1 ? 's' : '') + '?' : 'Click to confirm';
+        clearTimeout(delTimer); delTimer = setTimeout(resetDelete, 4000);
+      } else { resetDelete(); removeNode(id); }
+      return;
+    }
+    if (a === 'sub') { addNode(id); return; }
+    if (a === 'up') move(id, -1);
+    if (a === 'down') move(id, 1);
+    if (a === 'indent') indent(id);
+    if (a === 'outdent') outdent(id);
+    renderTree(); fillEditor();
+  });
+  $('#newTopic').addEventListener('click', function () { addNode(''); closeNav(); });
+  $('#firstTopic').addEventListener('click', function () { addNode(''); });
+  $('#search').addEventListener('input', function (e) { query = e.target.value.trim(); renderTree(); });
+  $('#expandAll').addEventListener('click', function () {
+    index().forEach(function (list, pid) { if (pid) open.add(pid); });
+    renderTree();
+  });
+  $('#collapseAll').addEventListener('click', function () { open.clear(); renderTree(); });
+  $('#navBtn').addEventListener('click', function () { $('#app').classList.add('nav-open'); });
+  $('#scrim').addEventListener('click', closeNav);
+  function closeNav() { $('#app').classList.remove('nav-open'); }
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') closeNav();
+    if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'S')) { e.preventDefault(); saveFile(); }
+  });
+  window.addEventListener('beforeunload', function (e) { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
+
+  /* ---------- project file: save / open / new ---------- */
+  function fileName() {
+    var base = projName.trim().replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, ' ').slice(0, 80) || 'notepad';
+    return base + '.json';
+  }
+  function saveFile() {
+    if (!downloads) { flash('Saving to a file is not available here'); return Promise.resolve(); }
+    var data = JSON.stringify({
+      app: 'topic-notepad', version: 1, name: projName, saved: new Date().toISOString(),
+      nodes: Array.from(nodes.values()).map(function (n) { return { id: n.id, title: n.title, body: n.body, parent: n.parent, order: n.order, updated: n.updated }; })
+    }, null, 2);
+    return downloads.save({ filename: fileName(), data: data }).then(function () {
+      dirty = false; lastSaved = Date.now(); refreshStatus();
+    }, function (err) {
+      if (!err || err.code !== 'declined') flash('Could not save the file. Try again.');
+    });
+  }
+  $('#saveBtn').addEventListener('click', saveFile);
+
+  // Buttons that would replace the current project ask once if there are unsaved changes.
+  function guarded(btn, action) {
+    btn.addEventListener('click', function () {
+      if (!dirty || btn.dataset.armed) { disarm(btn); action(); return; }
+      btn.dataset.armed = '1'; btn.dataset.label = btn.textContent; btn.classList.add('armed');
+      btn.textContent = 'Discard changes?';
+      btn._t = setTimeout(function () { disarm(btn); }, 4000);
+    });
+  }
+  function disarm(btn) {
+    clearTimeout(btn._t);
+    if (btn.dataset.armed) { btn.textContent = btn.dataset.label; btn.dataset.armed = ''; btn.classList.remove('armed'); }
+  }
+  guarded($('#newProj'), function () {
+    nodes.clear(); open.clear(); sel = null; query = ''; $('#search').value = '';
+    projName = 'Untitled project'; dirty = false; lastSaved = 0;
+    renderAll(); closeNav();
+  });
+  guarded($('#openBtn'), function () { $('#fileIn').click(); });
+  $('#fileIn').addEventListener('change', function (e) {
+    var f = e.target.files && e.target.files[0]; e.target.value = '';
+    if (!f) return;
+    var rd = new FileReader();
+    rd.onload = function () {
+      try {
+        var d = JSON.parse(String(rd.result));
+        if (!d || !Array.isArray(d.nodes)) throw new Error('shape');
+        var next = new Map();
+        d.nodes.forEach(function (v) { if (v && v.id != null) next.set(String(v.id), clean(v)); });
+        nodes = next; open.clear();
+        index().forEach(function (list, pid) { if (pid) open.add(pid); });
+        projName = str(d.name) || f.name.replace(/\.json$/i, '');
+        query = ''; $('#search').value = '';
+        var first = children('')[0]; sel = first ? first.id : null;
+        dirty = false; lastSaved = 0;
+        renderAll(); closeNav();
+      } catch (err) { flash('That file is not a Topic Notepad project.'); }
+    };
+    rd.onerror = function () { flash('Could not read that file.'); };
+    rd.readAsText(f);
+  });
+
+  $('#exportBtn').addEventListener('click', function () {
+    if (!downloads) return;
+    var idx = index(), out = [];
+    (function walk(pid, depth) {
+      (idx.get(pid) || []).forEach(function (n) {
+        out.push('#'.repeat(Math.min(depth + 1, 6)) + ' ' + (n.title || 'Untitled') + '\n\n' + (n.body.trim() ? n.body.trim() + '\n\n' : ''));
+        walk(n.id, depth + 1);
+      });
+    })('', 0);
+    if (!out.length) { flash('Nothing to export yet.'); return; }
+    var base = projName.trim().replace(/[\\/:*?"<>|]+/g, '-').slice(0, 80) || 'notepad';
+    downloads.save({ filename: base + '.md', data: out.join('') }).catch(function (err) {
+      if (!err || err.code !== 'declined') flash('Could not save the export.');
+    });
+  });
+
+  /* ---------- start ---------- */
+  function seed() {
+    var t = Date.now();
+    var a = { id: newId(), title: 'Getting started', parent: '', order: 0, updated: t,
+      body: 'This notepad keeps your notes in a tree. Topics are on the left. The note for the selected topic is on the right.\n\nUse New topic for a top-level topic. Use the + beside any topic, or Add subtopic in the toolbar above, to add a subtopic. The arrow at the left of a topic expands or collapses its subtopics.\n\nYour notes are kept in a project file. Press Save to download it, and Open to load it again later. You can rename or delete these starter notes.' };
+    var b = { id: newId(), title: 'Topics and subtopics', parent: a.id, order: 0, updated: t,
+      body: 'Topics can nest as deep as you like, for example Project, then Meeting notes, then Monday.\n\nIn the toolbar above the note, Indent makes a topic a subtopic of the one above it, Outdent moves it up a level, and Up and Down change its order among its siblings.' };
+    var c = { id: newId(), title: 'Keyboard and search', parent: a.id, order: 1, updated: t,
+      body: 'In the topic list, Up and Down move between topics, Right expands, Left collapses, and Enter jumps to the title so you can rename it. Ctrl+S saves the project file.\n\nThe search box filters topics by title or note text and keeps the matching branches open.' };
+    [a, b, c].forEach(function (n) { nodes.set(n.id, n); });
+    open.add(a.id); sel = a.id;
+  }
+  seed();
+  renderAll();
+
+  downloads = {
+    save: function (o) {
+      return new Promise(function (resolve, reject) {
+        try {
+          var type = /\.json$/i.test(o.filename) ? 'application/json' : 'text/markdown';
+          var url = URL.createObjectURL(new Blob([o.data], { type: type }));
+          var a = document.createElement('a');
+          a.href = url; a.download = o.filename; a.style.display = 'none';
+          document.body.appendChild(a); a.click(); a.remove();
+          setTimeout(function () { URL.revokeObjectURL(url); }, 15000);
+          resolve({ status: 'saved' });
+        } catch (e) { reject({ code: 'unavailable' }); }
+      });
+    }
+  };
+  $('#exportBtn').hidden = false;
+  refreshStatus();
+  if ('serviceWorker' in navigator) { navigator.serviceWorker.register('sw.js').catch(function () {}); }
+})();
+</script>
+</body>
+</html>
