@@ -67,7 +67,8 @@ button, input, textarea { font: inherit; color: inherit; }
 h1 { margin: 0; font: 600 19px/1.2 var(--font-head); letter-spacing: -0.01em; }
 .brand { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .label { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
-.files { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
+.files { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.files.no-picker #saveBtn { grid-column: 1 / -1; }
 .hint { margin: 0; font-size: 12px; color: var(--muted); }
 
 .btn { border: 1px solid var(--line); background: var(--field); border-radius: 6px; padding: 6px 11px; cursor: pointer; line-height: 1.3; white-space: nowrap; }
@@ -156,9 +157,10 @@ h1 { margin: 0; font: 600 19px/1.2 var(--font-head); letter-spacing: -0.01em; }
       <div class="files">
         <button class="btn" id="newProj" type="button" title="Start a new, empty project">New project</button>
         <button class="btn" id="openBtn" type="button" title="Open a project file from your device">Open</button>
-        <button class="btn primary" id="saveBtn" type="button" title="Save the project to a file (Ctrl+S)">Save</button>
+        <button class="btn primary" id="saveBtn" type="button" title="Save the project (Ctrl+S)">Save</button>
+        <button class="btn" id="saveAsBtn" type="button" title="Choose a file to save to, or replace" hidden>Save as</button>
       </div>
-      <p class="hint">Your notes are kept in the project file. Save downloads it, Open loads it back.</p>
+      <p class="hint" id="hint">Your notes are kept in the project file. Save downloads it, Open loads it back.</p>
       <input type="file" id="fileIn" accept=".json,application/json" hidden>
       <button class="btn" id="newTopic" type="button">New topic</button>
       <input class="field" id="search" type="search" placeholder="Search topics and notes" aria-label="Search topics and notes" autocomplete="off">
@@ -214,6 +216,9 @@ h1 { margin: 0; font: 600 19px/1.2 var(--font-head); letter-spacing: -0.01em; }
   var open = new Set();    // expanded topic ids (view state only, not saved in the file)
   var sel = null, query = '', projName = 'Untitled project';
   var dirty = false, lastSaved = 0, downloads = null, msg = '', msgTimer = 0, delTimer = 0;
+  var handle = null, fileLabel = '';
+  var hasPicker = !!(window.showSaveFilePicker && window.showOpenFilePicker);
+  var TYPES = [{ description: 'Topic Notepad project', accept: { 'application/json': ['.json'] } }];
 
   function str(x) { return typeof x === 'string' ? x : ''; }
   function clean(v) {
@@ -254,7 +259,8 @@ h1 { margin: 0; font: 600 19px/1.2 var(--font-head); letter-spacing: -0.01em; }
     if (msg) { t = msg; st = 'warn'; }
     else if (!downloads) { t = 'Saving to a file is not available here'; st = 'warn'; }
     else if (dirty) { t = 'Unsaved changes'; st = 'warn'; }
-    else if (lastSaved) { t = 'Saved to file at ' + new Date(lastSaved).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); }
+    else if (lastSaved) { t = 'Saved' + (fileLabel ? ' to ' + fileLabel : ' to file') + ' at ' + new Date(lastSaved).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); }
+    else if (fileLabel) { t = 'Opened ' + fileLabel; }
     else { t = 'No changes'; }
     el.textContent = t; el.dataset.state = st;
     $('#saveBtn').disabled = !downloads;
@@ -512,19 +518,40 @@ h1 { margin: 0; font: 600 19px/1.2 var(--font-head); letter-spacing: -0.01em; }
     var base = projName.trim().replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, ' ').slice(0, 80) || 'notepad';
     return base + '.json';
   }
-  function saveFile() {
-    if (!downloads) { flash('Saving to a file is not available here'); return Promise.resolve(); }
-    var data = JSON.stringify({
+  function projectJson() {
+    return JSON.stringify({
       app: 'topic-notepad', version: 1, name: projName, saved: new Date().toISOString(),
       nodes: Array.from(nodes.values()).map(function (n) { return { id: n.id, title: n.title, body: n.body, parent: n.parent, order: n.order, updated: n.updated }; })
     }, null, 2);
+  }
+  // Save: where the browser can pick files, the first save asks where to save (choose an existing file to replace it)
+  // and later saves update that same file. Save as always asks. Elsewhere the file is downloaded.
+  function saveFile(forcePick) {
+    var data = projectJson();
+    if (hasPicker) {
+      return (async function () {
+        try {
+          var h = handle;
+          if (!h || forcePick) h = await window.showSaveFilePicker({ suggestedName: fileName(), types: TYPES });
+          var w = await h.createWritable();
+          await w.write(data);
+          await w.close();
+          handle = h; fileLabel = h.name; dirty = false; lastSaved = Date.now(); refreshStatus();
+        } catch (err) {
+          if (err && err.name === 'AbortError') return;
+          flash('Could not save to that file. Try Save as.');
+        }
+      })();
+    }
+    if (!downloads) { flash('Saving to a file is not available here'); return Promise.resolve(); }
     return downloads.save({ filename: fileName(), data: data }).then(function () {
       dirty = false; lastSaved = Date.now(); refreshStatus();
     }, function (err) {
       if (!err || err.code !== 'declined') flash('Could not save the file. Try again.');
     });
   }
-  $('#saveBtn').addEventListener('click', saveFile);
+  $('#saveBtn').addEventListener('click', function () { saveFile(false); });
+  $('#saveAsBtn').addEventListener('click', function () { saveFile(true); });
 
   // Buttons that would replace the current project ask once if there are unsaved changes.
   function guarded(btn, action) {
@@ -541,29 +568,40 @@ h1 { margin: 0; font: 600 19px/1.2 var(--font-head); letter-spacing: -0.01em; }
   }
   guarded($('#newProj'), function () {
     nodes.clear(); open.clear(); sel = null; query = ''; $('#search').value = '';
-    projName = 'Untitled project'; dirty = false; lastSaved = 0;
+    projName = 'Untitled project'; dirty = false; lastSaved = 0; handle = null; fileLabel = '';
     renderAll(); closeNav();
   });
-  guarded($('#openBtn'), function () { $('#fileIn').click(); });
+  function loadProject(text, fname, h) {
+    try {
+      var d = JSON.parse(text);
+      if (!d || !Array.isArray(d.nodes)) throw new Error('shape');
+      var next = new Map();
+      d.nodes.forEach(function (v) { if (v && v.id != null) next.set(String(v.id), clean(v)); });
+      nodes = next; open.clear();
+      index().forEach(function (list, pid) { if (pid) open.add(pid); });
+      projName = str(d.name) || fname.replace(/\.json$/i, '');
+      query = ''; $('#search').value = '';
+      var first = children('')[0]; sel = first ? first.id : null;
+      dirty = false; lastSaved = 0; handle = h || null; fileLabel = h ? h.name : '';
+      renderAll(); closeNav();
+    } catch (err) { flash('That file is not a Topic Notepad project.'); }
+  }
+  async function openPicker() {
+    try {
+      var hs = await window.showOpenFilePicker({ types: TYPES, multiple: false });
+      var h = hs[0], f = await h.getFile();
+      loadProject(await f.text(), f.name, h);
+    } catch (err) {
+      if (err && err.name === 'AbortError') return;
+      flash('Could not open that file.');
+    }
+  }
+  guarded($('#openBtn'), function () { if (hasPicker) openPicker(); else $('#fileIn').click(); });
   $('#fileIn').addEventListener('change', function (e) {
     var f = e.target.files && e.target.files[0]; e.target.value = '';
     if (!f) return;
     var rd = new FileReader();
-    rd.onload = function () {
-      try {
-        var d = JSON.parse(String(rd.result));
-        if (!d || !Array.isArray(d.nodes)) throw new Error('shape');
-        var next = new Map();
-        d.nodes.forEach(function (v) { if (v && v.id != null) next.set(String(v.id), clean(v)); });
-        nodes = next; open.clear();
-        index().forEach(function (list, pid) { if (pid) open.add(pid); });
-        projName = str(d.name) || f.name.replace(/\.json$/i, '');
-        query = ''; $('#search').value = '';
-        var first = children('')[0]; sel = first ? first.id : null;
-        dirty = false; lastSaved = 0;
-        renderAll(); closeNav();
-      } catch (err) { flash('That file is not a Topic Notepad project.'); }
-    };
+    rd.onload = function () { loadProject(String(rd.result), f.name, null); };
     rd.onerror = function () { flash('Could not read that file.'); };
     rd.readAsText(f);
   });
@@ -615,6 +653,13 @@ h1 { margin: 0; font: 600 19px/1.2 var(--font-head); letter-spacing: -0.01em; }
     }
   };
   $('#exportBtn').hidden = false;
+  if (hasPicker) {
+    $('#saveAsBtn').hidden = false;
+    $('#hint').textContent = 'The first Save asks where to put the file (pick an existing file to replace it). Later saves update that same file. Save as picks a different one.';
+  } else {
+    $('.files').classList.add('no-picker');
+    $('#hint').textContent = 'This browser saves the project to your Downloads folder. Use Open to load it again.';
+  }
   refreshStatus();
   if ('serviceWorker' in navigator) { navigator.serviceWorker.register('sw.js').catch(function () {}); }
 })();
